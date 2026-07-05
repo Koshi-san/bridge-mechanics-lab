@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>力はどこに流れるか ― 剛さとモーメントの配分</title>
+<style>
+  :root{
+    --paper:#FAFBFC; --panel:#FFFFFF; --ink:#1A2433; --muted:#6B7785;
+    --grid:#E1E7EE; --hair:#C9D2DC;
+    --span:#D9480F;   /* 中央・正曲げ */
+    --supp:#0B7285;   /* 端・負曲げ */
+    --okbg:#E6F4EA; --okln:#1B6B3A;
+    --mono:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
+    --sans:system-ui,-apple-system,"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);line-height:1.65;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:880px;margin:0 auto;padding:32px 20px 60px}
+  .eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:.12em;color:var(--supp);text-transform:uppercase;margin:0 0 10px}
+  h1{font-size:clamp(22px,4.3vw,32px);line-height:1.15;margin:0 0 8px;font-weight:700;letter-spacing:-.01em}
+  .lede{color:var(--muted);font-size:15px;max-width:62ch;margin:0 0 26px}
+  .card{background:var(--panel);border:1px solid var(--hair);border-radius:6px;padding:20px}
+  svg{display:block;width:100%;height:auto}
+
+  .state{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;margin:2px 0 12px;color:var(--muted)}
+  .state b{font-family:var(--mono);color:var(--ink)}
+  .ends{display:flex;justify-content:space-between;font-family:var(--mono);font-size:12px;color:var(--muted);margin-top:-4px}
+
+  .readouts{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0 4px}
+  .ro{border:1px solid var(--hair);border-radius:5px;padding:12px 14px;background:#fff}
+  .ro .lab{font-size:11px;color:var(--muted);margin-bottom:4px}
+  .ro .val{font-family:var(--mono);font-size:21px;font-weight:600}
+  .ro .val small{font-size:12px;color:var(--muted);font-weight:400;margin-left:3px}
+  .ro.mid .val{color:var(--span)} .ro.end .val{color:var(--supp)}
+  .ro .frac{font-size:11px;color:var(--muted);font-family:var(--mono)}
+
+  .ctl{margin-top:18px}
+  .ctl label{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;margin-bottom:6px}
+  .ctl .v{font-family:var(--mono);font-weight:600}
+  input[type=range]{width:100%;height:24px;accent-color:var(--supp)}
+  .ticks{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:2px}
+
+  .verdict{margin-top:14px;border-radius:6px;padding:12px 14px;font-size:13.5px;background:#F6F8FA;border:1px solid var(--hair)}
+  .verdict b{font-weight:700}
+
+  .note{margin-top:24px;background:#fff;border:1px dashed var(--hair);border-radius:6px;padding:16px 18px;font-size:14px;color:#2A3645}
+  .note b{color:var(--supp)}
+  .legend{display:flex;gap:18px;font-size:12px;color:var(--muted);margin-top:10px}
+  .legend span{display:inline-flex;align-items:center;gap:6px}
+  .sw{width:12px;height:12px;border-radius:3px;display:inline-block}
+  @media(max-width:560px){.readouts{grid-template-columns:1fr}}
+  @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p class="eyebrow">不静定 / 剛さとモーメントの配分</p>
+  <h1>力はどこに流れるか</h1>
+  <p class="lede">等分布荷重を受ける1スパンの梁。<b>端部の固定度（端部材の剛さ）</b>をスライダーで動かすと、
+  曲げモーメントが端と中央のあいだで配分し直される。<b>剛い所に曲げが集まる</b> ― 不静定でだけ起きるこの現象を見る。</p>
+
+  <div class="card">
+    <svg id="fig" viewBox="0 0 760 300" role="img" aria-label="梁と曲げモーメント図"></svg>
+    <div class="ends"><span>x = 0（端）</span><span>x = L（端）</span></div>
+
+    <div class="readouts">
+      <div class="ro mid">
+        <div class="lab">中央の正曲げ M_中央</div>
+        <div class="val"><span id="rMid">–</span><small>kN·m</small></div>
+        <div class="frac" id="fMid"></div>
+      </div>
+      <div class="ro end">
+        <div class="lab">端の負曲げ M_端</div>
+        <div class="val"><span id="rEnd">–</span><small>kN·m</small></div>
+        <div class="frac" id="fEnd"></div>
+      </div>
+    </div>
+
+    <div class="ctl">
+      <label>端部の固定度（端部材の剛さ）<span class="v" id="vRho"></span></label>
+      <input id="rho" type="range" min="0" max="1" step="0.01" value="0.5">
+      <div class="ticks"><span>0：ピン＝単純梁（劣化・柔）</span><span>1：両端固定（健全・剛）</span></div>
+    </div>
+    <div class="ctl">
+      <label>等分布荷重 w <span class="v"><span id="vW"></span> kN/m</span></label>
+      <input id="w" type="range" min="5" max="40" step="1" value="20">
+    </div>
+    <div class="ctl">
+      <label>スパン L <span class="v"><span id="vL"></span> m</span></label>
+      <input id="L" type="range" min="5" max="20" step="0.5" value="10">
+    </div>
+
+    <div class="verdict" id="verdict"></div>
+    <div class="legend">
+      <span><span class="sw" style="background:var(--span)"></span>正曲げ（中央・下側引張）</span>
+      <span><span class="sw" style="background:var(--supp)"></span>負曲げ（端・上側引張）</span>
+    </div>
+  </div>
+
+  <div class="note">
+    <b>既設評価への着地：</b>端部材が劣化して EI が落ちる＝<b>固定度が下がる</b>＝端が曲げを手放し、
+    その分が中央に集まる。健全時に中央で余裕があった橋でも、端部の劣化で<b>中央が危険側に動く</b>。
+    劣化は「その部材が弱くなる」だけでなく、<b>力の流れそのものを組み替える</b> ― これが既設の耐荷力評価で見落とされがちな視点。
+    （静定梁ではこの配分は起きず、断面力は剛さによらない。配分が動くのは不静定だから。）
+  </div>
+</div>
+
+<script>
+(function(){
+  const $=id=>document.getElementById(id);
+  const NS="http://www.w3.org/2000/svg";
+  function mk(t,a){const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);return e;}
+  function txt(x,y,s,fill,size,anchor,weight){const e=mk('text',{x,y,fill,'font-size':size,'text-anchor':anchor||'middle','font-weight':weight||400,'font-family':'ui-monospace,Menlo,monospace'});e.textContent=s;return e;}
+
+  function draw(){
+    const rho=+$('rho').value, w=+$('w').value, L=+$('L').value;
+    $('vRho').textContent=rho.toFixed(2);
+    $('vW').textContent=w; $('vL').textContent=L.toFixed(1);
+
+    const Msimple=w*L*L/8;             // 単純梁中央（基準・最大正曲げ）
+    const Mend=rho*w*L*L/12;           // 端の負曲げ（固定度ρ）
+    const Mmid=Msimple-Mend;           // 中央の正曲げ
+    $('rMid').textContent=Mmid.toFixed(1);
+    $('rEnd').textContent=Mend.toFixed(1);
+    $('fMid').textContent='＝ '+(Mmid/Msimple*100).toFixed(0)+'% of wL²/8';
+    $('fEnd').textContent= Mend>0.05 ? '（wL²/12 の '+(rho*100).toFixed(0)+'%）' : '（ほぼゼロ）';
+
+    const svg=$('fig'); svg.innerHTML="";
+    const W=760, x0=70, x1=690, beamY=46;
+    const x2px=x=> x0 + x/L*(x1-x0);
+
+    // --- beam + supports ---
+    svg.appendChild(mk('rect',{x:x0,y:beamY-6,width:x1-x0,height:12,rx:2,fill:'#EDF1F5',stroke:'#1A2433','stroke-width':1.5}));
+    // UDL arrows
+    for(let i=0;i<=10;i++){const px=x0+i/10*(x1-x0);
+      svg.appendChild(mk('line',{x1:px,y1:beamY-26,x2:px,y2:beamY-9,stroke:'#9AA6B2','stroke-width':1.2}));
+      svg.appendChild(mk('path',{d:`M${px},${beamY-8} l-3,-5 l6,0 Z`,fill:'#9AA6B2'}));}
+    svg.appendChild(mk('line',{x1:x0,y1:beamY-26,x2:x1,y2:beamY-26,stroke:'#9AA6B2','stroke-width':1.2}));
+    svg.appendChild(txt((x0+x1)/2,beamY-31,'w（等分布荷重）','#6B7785',11));
+    // end supports: morph pin/roller(ρ=0) -> fixed(ρ=1)
+    [x0,x1].forEach((px,idx)=>{
+      const dir = idx===0?-1:1;
+      // fixity wall opacity ~ rho
+      if(rho>0.02){
+        svg.appendChild(mk('rect',{x:idx===0?px-9:px,y:beamY-22,width:9,height:44,fill:'#0B7285',opacity:0.10+0.18*rho}));
+        for(let k=0;k<6;k++){const yy=beamY-20+k*8;
+          svg.appendChild(mk('line',{x1:px,y1:yy,x2:px+dir*8,y2:yy+8,stroke:'#0B7285','stroke-width':1,opacity:0.3+0.6*rho}));}
+      }
+      // pin triangle always
+      svg.appendChild(mk('path',{d:`M${px},${beamY+6} l-10,16 l20,0 Z`,fill:'none',stroke:'#1A2433','stroke-width':1.5,opacity:1-0.6*rho}));
+      svg.appendChild(mk('line',{x1:px-13,y1:beamY+22,x2:px+13,y2:beamY+22,stroke:'#1A2433','stroke-width':1.4,opacity:1-0.5*rho}));
+    });
+    const labL = rho<0.15?'ピン（自由に回る）': rho>0.85?'ほぼ固定（回転拘束）':'部分固定';
+    svg.appendChild(txt(x0,beamY+38,labL,'#6B7785',10));
+    svg.appendChild(txt(x1,beamY+38,labL,'#6B7785',10));
+
+    // --- BMD ---
+    const baseY=200, ph=92;
+    const vmax=Msimple>1e-6?Msimple:1;
+    const sc=ph/vmax;
+    const y0=v=> baseY - v*sc;        // 正(sagging)を上に
+    // zero line
+    svg.appendChild(mk('line',{x1:x0,y1:baseY,x2:x1,y2:baseY,stroke:'#1A2433','stroke-width':1.3}));
+    svg.appendChild(txt(x0-8,baseY+3,'0','#6B7785',10,'end'));
+    svg.appendChild(txt((x0+x1)/2,baseY+ph+34,'曲げモーメント図 M(x) ＝ w·x(L−x)/2 − M_端','#6B7785',11));
+    // build curve points
+    const N=120; const pts=[];
+    for(let i=0;i<=N;i++){const x=i/N*L; const M=w*x*(L-x)/2 - Mend; pts.push([x2px(x),y0(M)]);}
+    // split fill at zero crossings: positive area (span) and negative area (ends)
+    // positive fill (above zero)
+    let posPath="M"+pts[0][0]+","+baseY+" ";
+    pts.forEach(p=>{ const yy=Math.min(p[1],baseY); posPath+="L"+p[0].toFixed(1)+","+yy.toFixed(1)+" ";});
+    posPath+="L"+pts[N][0]+","+baseY+" Z";
+    svg.appendChild(mk('path',{d:posPath,fill:'#D9480F',opacity:.14}));
+    // negative fill (below zero)
+    let negPath="M"+pts[0][0]+","+baseY+" ";
+    pts.forEach(p=>{ const yy=Math.max(p[1],baseY); negPath+="L"+p[0].toFixed(1)+","+yy.toFixed(1)+" ";});
+    negPath+="L"+pts[N][0]+","+baseY+" Z";
+    svg.appendChild(mk('path',{d:negPath,fill:'#0B7285',opacity:.16}));
+    // curve line
+    let ln=""; pts.forEach((p,i)=>ln+=(i===0?"M":"L")+p[0].toFixed(1)+","+p[1].toFixed(1)+" ");
+    svg.appendChild(mk('path',{d:ln,fill:'none',stroke:'#1A2433','stroke-width':2}));
+    // markers: midspan & end
+    const midpx=x2px(L/2);
+    svg.appendChild(mk('circle',{cx:midpx,cy:y0(Mmid),r:3.5,fill:'#D9480F'}));
+    svg.appendChild(txt(midpx,y0(Mmid)-8,'M_中央 '+Mmid.toFixed(0),'#D9480F',11,'middle',700));
+    if(Mend>0.05){
+      svg.appendChild(mk('circle',{cx:x0,cy:y0(-Mend),r:3.5,fill:'#0B7285'}));
+      svg.appendChild(txt(x0+4,y0(-Mend)+16,'M_端 −'+Mend.toFixed(0),'#0B7285',11,'start',700));
+    }
+
+    // verdict
+    const v=$('verdict');
+    if(rho<0.12){
+      v.innerHTML='<b>単純梁に近い</b>：端は回転自由でモーメントを出せない。曲げは行き場なく <b>すべて中央へ</b>（M_中央 ≈ wL²/8）。';
+    } else if(rho>0.88){
+      v.innerHTML='<b>両端固定に近い</b>：剛い端が大きな負曲げを引き受け、<b>中央が軽くなる</b>（M_中央 ≈ wL²/24）。';
+    } else {
+      v.innerHTML='<b>部分固定</b>：端と中央が曲げを分け合う。端を柔らかくする（固定度↓）ほど、曲げは中央に移っていく。';
+    }
+  }
+  ['rho','w','L'].forEach(id=>$(id).addEventListener('input',draw));
+  draw();
+})();
+</script>
+</body>
+</html>
